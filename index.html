@@ -101,14 +101,16 @@ function goals(){
  return `<h2>🎯 Цели</h2><form class="card" data-type="goal"><label>Новая цель</label><input name="title" required placeholder="Спокойный галоп"><input type="hidden" name="date" value="${today()}"><button class="full">Добавить цель</button></form>${g.map(x=>`<div class="card row"><div>${x.done?'✅':'⬜'} <b>${esc(x.title)}</b></div><div><button class="ghost" data-done="${x.id}">${x.done?'Вернуть':'Достигнута'}</button><button class="ghost" data-del="${x.id}" aria-label="Удалить">✕</button></div></div>`).join('')}`;
 }
 const MEALS=['Утро','День','Вечер','Ночь'];
+const mealsOf=()=>MEALS.concat(cur().meals||[]);
+const reEsc=t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const UNITS={'кг':'кг','г':'г','гр':'г','мл':'мл','л':'л','мерка':'мерка','мерки':'мерка','мерок':'мерка','шт':'шт.'};
-function parseMenu(text,meal){
+function parseMenu(text,meal,names=MEALS){
  const items=[],bad=[];
  for(const raw of text.split('\n')){
   let line=raw.trim().replace(/^([•*–—-]|\d+[.)](?=\s))\s*/,'');
   if(!line)continue;
-  const head=line.match(/^(утро|день|вечер|ночь)(?:\s*:\s*|\s*$)(.*)$/i);
-  if(head){meal=MEALS.find(m=>m.toLowerCase()===head[1].toLowerCase());line=head[2];if(!line)continue}
+  const head=line.match(new RegExp('^('+names.map(reEsc).join('|')+')(?:\\s*:\\s*|\\s*$)(.*)$','i'));
+  if(head){meal=names.find(m=>m.toLowerCase()===head[1].toLowerCase());line=head[2];if(!line)continue}
   const m=line.match(/^(.+?)(?:\s*[-–—:]\s*|\s+)(\d+(?:[.,]\d+)?)\s*(кг|гр|г|мл|л|мерка|мерки|мерок|шт|ст\.?\s*л|ч\.?\s*л|столов[а-яё]*\s+лож[а-яё]*|чайн[а-яё]*\s+лож[а-яё]*)\.?(?![а-яё])\s*(.*)$/i);
   const amount=m?Number(m[2].replace(',','.')):0;
   if(!amount){bad.push(raw.trim());continue}
@@ -130,20 +132,25 @@ function ration(){
  all.forEach(x=>{const k=x.title.trim()+'|'+x.unit;totals[k]=(totals[k]||0)+Number(x.amount)});
  const num=n=>Number(n).toLocaleString('ru',{maximumFractionDigits:3});
  const KG={'кг':1,'г':0.001},kg=all.reduce((t,x)=>t+(KG[x.unit]||0)*x.amount,0),skip=all.filter(x=>!KG[x.unit]).map(x=>x.title);
- const menu=MEALS.map(m=>{const a=all.filter(x=>x.meal===m);return a.length?`<h2>${m}</h2>`+a.map(x=>`<div class="card row"><div><b>${esc(x.title)}</b> · ${num(x.amount)} ${esc(x.unit)}${x.note?`<div class="mut">${esc(x.note)}</div>`:''}</div><button class="ghost" data-del="${x.id}" aria-label="Удалить">✕</button></div>`).join(''):''}).join('');
+ const names=mealsOf(),shown=names.concat([...new Set(all.map(x=>x.meal))].filter(m=>!names.includes(m)));
+ const menu=shown.map(m=>{const a=all.filter(x=>x.meal===m);return a.length?`<h2>${esc(m)}</h2>`+a.map(x=>`<div class="card row"><div><b>${esc(x.title)}</b> · ${num(x.amount)} ${esc(x.unit)}${x.note?`<div class="mut">${esc(x.note)}</div>`:''}</div><button class="ghost" data-del="${x.id}" aria-label="Удалить">✕</button></div>`).join(''):''}).join('');
  const sum=Object.entries(totals).map(([k,v])=>{const [n,u]=k.split('|');return `<div class="row"><div>${esc(n)}</div><b>${num(v)} ${esc(u)}</b></div>`}).join('');
  return `<h2>Рацион · ${esc(nameOf(cur()))}</h2>
  <form class="card" data-type="feed"><b>Добавить в меню</b>
- <label>Кормление</label><select name="meal">${opts(MEALS)}</select>
+ <label>Кормление</label><select name="meal">${opts(names.map(esc))}</select>
  <label>Корм или добавка</label><input name="title" required placeholder="Сено">
  <label>Количество</label><input type="number" name="amount" min="0.001" step="any" inputmode="decimal" required>
  <label>Единица</label><select name="unit">${opts(['кг','г','мл','л','ст. л.','ч. л.','мерка','шт.'])}</select>
  <label>Как давать (по желанию)</label><input name="note" placeholder="Замочить на 20 минут">
  <input type="hidden" name="date" value="${today()}"><button class="full">Сохранить</button></form>
+ <details class="day"><summary>➕ Свои кормления (ещё до 3)</summary><form class="card" data-type="meal">
+ <div class="mut">Добавь своё время кормления и назови как хочешь: «Перед тренировкой», «Полдник». Оно появится в списке выше.</div>
+ ${(cur().meals||[]).map((m,i)=>`<div class="row"><div>${esc(m)}</div><button type="button" class="ghost" data-delmeal="${i}" aria-label="Убрать кормление">✕</button></div>`).join('')}
+ ${(cur().meals||[]).length<3?'<label>Название</label><input name="name" maxlength="30" required placeholder="Полдник"><button class="full">Добавить кормление</button>':'<div class="mut">Уже добавлено 3 своих кормления.</div>'}<div class="mut" id="mealmsg"></div></form></details>
  <details class="day"><summary>📋 Вставить меню списком</summary><form class="card" data-type="bulk">
  <div class="mut">Каждый корм с новой строки: название, количество, единица (кг, г, мл, л, ст. л., ч. л., мерка, шт). Время кормления пиши отдельной строкой.</div>
  <label>Меню</label><textarea name="text" rows="8" required placeholder="Утро&#10;Сено 4 кг&#10;Жмых 500 г (замочить)&#10;Вечер&#10;Сено 5 кг"></textarea>
- <label>Если время не указано</label><select name="meal">${opts(MEALS)}</select>
+ <label>Если время не указано</label><select name="meal">${opts(names.map(esc))}</select>
  <label><input type="checkbox" name="replace" style="width:auto"> Заменить прежнее меню этой лошади</label>
  <button class="full">Загрузить меню</button><div id="bulkmsg"></div></form></details>
  ${menu||'<div class="card mut">Меню пока пустое.</div>'}
@@ -243,6 +250,10 @@ document.addEventListener('click',e=>{
  if(b.dataset.copytext){const ta=document.getElementById('copyarea');ta.value=JSON.stringify(db);ta.style.display='block';ta.select();try{document.execCommand('copy')}catch(e){}}
  if(b.dataset.export){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='konnyi-dnevnik-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
  if(b.dataset.done){const g=db.items.find(x=>x.id===b.dataset.done);g.done=!g.done;save();render()}
+ if(b.dataset.delmeal!==undefined){
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Убрать?';return}
+  (cur().meals||[]).splice(Number(b.dataset.delmeal),1);save();render();return;
+ }
  if(b.dataset.del){
   if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Удалить?';return}
   db.items=db.items.filter(x=>x.id!==b.dataset.del);save();render();
@@ -277,8 +288,15 @@ document.addEventListener('submit',e=>{
   if(!save()){db.items.pop();msg.textContent='Не удалось сохранить: в браузере закончилось место.';return}
   render();return;
  }
+ if(type==='meal'){
+  const n=data.name.trim().replace(/\s+/g,' '),msg=document.getElementById('mealmsg');
+  if(!n)return;
+  if(mealsOf().some(m=>m.toLowerCase()===n.toLowerCase())){msg.textContent='Такое кормление уже есть.';return}
+  if((cur().meals||[]).length>=3){msg.textContent='Можно добавить не больше 3 своих.';return}
+  cur().meals=(cur().meals||[]).concat([n]);save();render();return;
+ }
  if(type==='bulk'){
-  const {items,bad}=parseMenu(data.text,data.meal),msg=document.getElementById('bulkmsg');
+  const {items,bad}=parseMenu(data.text,data.meal,mealsOf()),msg=document.getElementById('bulkmsg');
   if(bad.length||!items.length){msg.innerHTML='<b>Ничего не загружено.</b> Исправь строки (нужны название, количество и единица):<br>'+bad.map(esc).join('<br>');return}
   if(data.replace)db.items=db.items.filter(x=>!(x.type==='feed'&&x.horse===cur().id));
   items.forEach(x=>db.items.push({...x,type:'feed',date:today(),horse:cur().id,id:uid()}));
