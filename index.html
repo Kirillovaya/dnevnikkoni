@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Конный дневник</title>
+<meta name="theme-color" content="#4f6b52">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+:root{color-scheme:light;--bg:#eef0ea;--card:#fff;--ink:#1d2a21;--mut:#56645a;--acc:#4f6b52;--on:#fff;--line:#dde2d8;--tile:#e2e8dc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Manrope,system-ui,sans-serif}
+main{max-width:480px;margin:0 auto;padding:24px 16px 190px}
+h1,h2{font-weight:800;letter-spacing:-.5px;margin:0 0 8px}h1{font-size:30px}h2{font-size:20px;margin-top:24px}
+.mut{color:var(--mut);font-size:14px}
+.card{background:var(--card);border-radius:24px;padding:16px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.row>div{min-width:0;overflow-wrap:anywhere}
+label{display:block;font-size:13px;color:var(--mut);margin-top:10px}
+input,select,textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px}
+button{font:inherit;font-weight:600;border:0;border-radius:99px;padding:13px 18px;cursor:pointer;background:var(--acc);color:var(--on)}
+button.ghost{background:transparent;color:var(--mut);padding:8px}
+.full{width:100%;margin-top:12px}
+nav{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:456px;margin:0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;padding:6px;background:var(--card);border-radius:32px;box-shadow:0 6px 24px #1d2a2122}
+nav button{background:transparent;color:var(--mut);border-radius:24px;font-size:14px;line-height:1.3;min-height:60px;padding:6px 0}
+.bars{display:flex;gap:6px;align-items:flex-end;height:150px;margin-top:10px}
+.bars>div{flex:1;min-width:0;text-align:center;font-size:11px;color:var(--mut);display:flex;flex-direction:column;justify-content:flex-end;height:100%}
+.bars i{display:block;background:var(--acc);border-radius:6px 6px 0 0}
+.pick{display:flex;gap:8px;margin-top:12px}
+.pick select{flex:1;min-width:0;background:var(--card)}
+.pick button{flex:none}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tiles button{min-height:64px;border-radius:99px;font-size:16px;font-weight:700;background:var(--ink);color:#fff}
+.day summary{background:var(--card);border-radius:20px;padding:13px 14px;margin-bottom:10px;font-weight:700;cursor:pointer}
+.black{display:inline-block;filter:grayscale(1) brightness(.28) contrast(1.3)}
+nav button .ic.black{display:block}
+nav button .ic{display:block;font-size:22px}
+#back{position:sticky;top:8px;z-index:2;margin-bottom:12px;min-height:48px;font-weight:700;box-shadow:0 2px 10px #1d2a2133}
+img.scan{display:block;max-width:100%;border-radius:10px;margin-top:8px;cursor:zoom-in}
+#zoom{position:fixed;inset:0;z-index:9;overflow:auto;background:#000d;padding:12px}
+#zoom button{position:sticky;top:0;left:0;margin-bottom:8px}
+#zoom img{display:block;width:200%;max-width:1400px}
+nav button[aria-current=true]{background:var(--acc);color:var(--on);font-weight:700}
+.bento{margin-top:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.bt{display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-height:128px;padding:18px;border-radius:28px;background:var(--card)}
+.bt small{font-size:13px;color:var(--mut)}
+.bt b{display:block;font-size:34px;line-height:1.05;letter-spacing:-1px;overflow-wrap:anywhere}
+.bt.wide{grid-column:span 2}
+.bt.hero{background:var(--acc);color:#fff;min-height:150px}
+.bt.hero small{color:#fff;opacity:.92}
+.bt.hero b{font-size:28px;letter-spacing:-.5px}
+</style>
+<script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+</head>
+<body>
+<main>
+<button id="back" data-tab="today" hidden>← Назад в меню</button>
+<h1><span class="black" aria-hidden="true">🐴</span> Конный дневник</h1>
+<div class="mut">Записи хранятся на этом устройстве. Делай резервные копии.</div>
+<input type="search" id="find" placeholder="🔍 Поиск по кличке" aria-label="Поиск по кличке" autocomplete="off" style="margin-top:12px;background:var(--card)" hidden>
+<div id="found"></div>
+<div class="pick"><select id="horses" aria-label="Выбор лошади"></select><button data-add="1">＋ Лошадь</button></div>
+<div id="view"></div>
+</main>
+<nav id="nav"></nav>
+<script>
+const KEY='horse-diary-v1';
+const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
+let db={horse:{name:'',age:'',breed:'',weight:''},items:[]};
+try{db=JSON.parse(localStorage.getItem(KEY))||db}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db));return true}catch(e){return false}};
+db.items.forEach(x=>delete x.photo);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const blank=()=>({id:uid(),name:'',age:'',breed:'',color:'',weight:''});
+if(!db.horses){const first={...blank(),...db.horse};db.horses=[first];db.cur=first.id;db.items.forEach(x=>x.horse=first.id);delete db.horse;save()}
+const cur=()=>db.horses.find(h=>h.id===db.cur)||db.horses[0];
+const nameOf=h=>h.name||'Лошадь '+(db.horses.indexOf(h)+1);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=d=>d.split('-').reverse().join('.');
+const TABS={today:'📅 Сегодня',train:'🏇 Тренинг',care:'🩺 Уход',feed:'🌾 Рацион',money:'💰 Расходы',horse:'🐎 Лошадь'};
+const KINDS=['Верховая в манеже','Поля / прогулка','Работа в руках','Корда','Прыжки','Шагание','Другое'];
+const CARE=['Расчистка / ковка','Прививка','Дегельминтизация','Зубы','Ветеринар'];
+function careList(){
+ const all=of('care').slice().reverse(),kinds=[...new Set([...CARE,...all.map(x=>x.title)])];
+ return kinds.map(k=>{const a=all.filter(x=>x.title===k);return a.length?`<h2 class="kind">${esc(k)}</h2>${list(a,'')}`:''}).join('')||'<div class="card mut">Процедур пока нет.</div>';
+}
+const opts=a=>a.map(o=>`<option>${o}</option>`).join('');
+const STATUS=['В работе','Жерёбая','Восстановление','Отпуск'];
+const shift=(day,n)=>{const d=new Date(day);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+const statusOn=day=>(of('status').find(x=>x.date<=day)||{title:'В работе'}).title;
+function chart(all){
+ const w=[...Array(8)].map((_,i)=>{const to=shift(today(),-7*(7-i)),from=shift(to,-6);
+  return {to,min:all.filter(x=>x.date>=from&&x.date<=to).reduce((s,x)=>s+Number(x.min),0),st:statusOn(to)}});
+ const max=Math.max(1,...w.map(x=>x.min));
+ return `<div class="card"><b>Минуты работы по неделям</b><div class="bars">${w.map(x=>`<div>${x.min}<i style="height:${Math.round(x.min/max*90)}px"></i>${fmt(x.to).slice(0,5)}<br>${{'Жерёбая':'🤰','Восстановление':'🩹','Отпуск':'🌿'}[x.st]||'&nbsp;'}</div>`).join('')}</div><div class="mut">Дата — конец недели. 🤰 жерёбая · 🩹 восстановление · 🌿 отпуск</div></div>`;
+}
+function goals(){
+ const g=of('goal');
+ return `<h2>🎯 Цели</h2><form class="card" data-type="goal"><label>Новая цель</label><input name="title" required placeholder="Спокойный галоп"><input type="hidden" name="date" value="${today()}"><button class="full">Добавить цель</button></form>${g.map(x=>`<div class="card row"><div>${x.done?'✅':'⬜'} <b>${esc(x.title)}</b></div><div><button class="ghost" data-done="${x.id}">${x.done?'Вернуть':'Достигнута'}</button><button class="ghost" data-del="${x.id}" aria-label="Удалить">✕</button></div></div>`).join('')}`;
+}
+const MEALS=['Утро','День','Вечер','Ночь'];
+const UNITS={'кг':'кг','г':'г','гр':'г','мл':'мл','л':'л','мерка':'мерка','мерки':'мерка','мерок':'мерка','шт':'шт.'};
+function parseMenu(text,meal){
+ const items=[],bad=[];
+ for(const raw of text.split('\n')){
+  let line=raw.trim().replace(/^([•*–—-]|\d+[.)](?=\s))\s*/,'');
+  if(!line)continue;
+  const head=line.match(/^(утро|день|вечер|ночь)(?:\s*:\s*|\s*$)(.*)$/i);
+  if(head){meal=MEALS.find(m=>m.toLowerCase()===head[1].toLowerCase());line=head[2];if(!line)continue}
+  const m=line.match(/^(.+?)(?:\s*[-–—:]\s*|\s+)(\d+(?:[.,]\d+)?)\s*(кг|гр|г|мл|л|мерка|мерки|мерок|шт|ст\.?\s*л|ч\.?\s*л|столов[а-яё]*\s+лож[а-яё]*|чайн[а-яё]*\s+лож[а-яё]*)\.?(?![а-яё])\s*(.*)$/i);
+  const amount=m?Number(m[2].replace(',','.')):0;
+  if(!amount){bad.push(raw.trim());continue}
+  items.push({meal,title:m[1].trim().replace(/\|/g,' '),amount:String(amount),unit:UNITS[m[3].toLowerCase()]||(/^(ст|столов)/i.test(m[3])?'ст. л.':'ч. л.'),note:m[4].replace(/^[\s,;(–—-]+|[\s)]+$/g,'')});
+ }
+ return {items,bad};
+}
+function labs(){
+ const a=of('lab');
+ return `<h2>🧪 Анализы</h2><form class="card" data-type="lab"><b>Добавить анализ</b>
+ <label>Какой анализ</label><input name="title" required placeholder="Биохимия крови">
+ <label>Дата</label><input type="date" name="date" value="${today()}" required>
+ <label>Результаты списком</label><textarea name="text" rows="5" required placeholder="Каждый показатель с новой строки"></textarea>
+ <button class="full">Сохранить анализ</button><div class="mut" id="labmsg"></div></form>
+ ${a.map(x=>`<div class="card"><div class="row"><div><b>${esc(x.title)}</b><div class="mut">${fmt(x.date)}</div></div><button class="ghost" data-del="${x.id}" aria-label="Удалить">✕</button></div>${x.text?`<div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.text)}</div>`:''}${String(x.scan||'').startsWith('data:image/')?`<img class="scan" src="${esc(x.scan)}" alt="Бланк анализа, нажми, чтобы увеличить">`:''}</div>`).join('')||'<div class="card mut">Анализов пока нет.</div>'}`;
+}
+function ration(){
+ const all=db.items.filter(x=>x.type==='feed'&&x.horse===cur().id),totals={};
+ all.forEach(x=>{const k=x.title.trim()+'|'+x.unit;totals[k]=(totals[k]||0)+Number(x.amount)});
+ const num=n=>Number(n).toLocaleString('ru',{maximumFractionDigits:3});
+ const KG={'кг':1,'г':0.001},kg=all.reduce((t,x)=>t+(KG[x.unit]||0)*x.amount,0),skip=all.filter(x=>!KG[x.unit]).map(x=>x.title);
+ const menu=MEALS.map(m=>{const a=all.filter(x=>x.meal===m);return a.length?`<h2>${m}</h2>`+a.map(x=>`<div class="card row"><div><b>${esc(x.title)}</b> · ${num(x.amount)} ${esc(x.unit)}${x.note?`<div class="mut">${esc(x.note)}</div>`:''}</div><button class="ghost" data-del="${x.id}" aria-label="Удалить">✕</button></div>`).join(''):''}).join('');
+ const sum=Object.entries(totals).map(([k,v])=>{const [n,u]=k.split('|');return `<div class="row"><div>${esc(n)}</div><b>${num(v)} ${esc(u)}</b></div>`}).join('');
+ return `<h2>Рацион · ${esc(nameOf(cur()))}</h2>
+ <form class="card" data-type="feed"><b>Добавить в меню</b>
+ <label>Кормление</label><select name="meal">${opts(MEALS)}</select>
+ <label>Корм или добавка</label><input name="title" required placeholder="Сено">
+ <label>Количество</label><input type="number" name="amount" min="0.001" step="any" inputmode="decimal" required>
+ <label>Единица</label><select name="unit">${opts(['кг','г','мл','л','ст. л.','ч. л.','мерка','шт.'])}</select>
+ <label>Как давать (по желанию)</label><input name="note" placeholder="Замочить на 20 минут">
+ <input type="hidden" name="date" value="${today()}"><button class="full">Сохранить</button></form>
+ <details class="day"><summary>📋 Вставить меню списком</summary><form class="card" data-type="bulk">
+ <div class="mut">Каждый корм с новой строки: название, количество, единица (кг, г, мл, л, ст. л., ч. л., мерка, шт). Время кормления пиши отдельной строкой.</div>
+ <label>Меню</label><textarea name="text" rows="8" required placeholder="Утро&#10;Сено 4 кг&#10;Жмых 500 г (замочить)&#10;Вечер&#10;Сено 5 кг"></textarea>
+ <label>Если время не указано</label><select name="meal">${opts(MEALS)}</select>
+ <label><input type="checkbox" name="replace" style="width:auto"> Заменить прежнее меню этой лошади</label>
+ <button class="full">Загрузить меню</button><div id="bulkmsg"></div></form></details>
+ ${menu||'<div class="card mut">Меню пока пустое.</div>'}
+ ${all.length?`<h2>Вес за сутки в сухом виде</h2><div class="card"><h1>${num(kg)} кг</h1><div class="mut">Складываются позиции в кг и г. Вноси вес до замачивания.${skip.length?' Не вошли: '+esc(skip.join(', '))+'.':''}</div></div>`:''}
+ ${sum?`<h2>По кормам за день</h2><div class="card">${sum}</div>`:''}`;
+}
+function notes(){
+ const by={};of('note').forEach(x=>(by[x.date]=by[x.date]||[]).push(x));
+ return Object.entries(by).map(([d,a],i)=>`<details class="day"${i?'':' open'}><summary>${fmt(d)} · заметок: ${a.length}</summary>${a.map(x=>`<div class="card row"><div>${esc(x.title)}</div><button class="ghost" data-del="${x.id}" aria-label="Удалить">✕</button></div>`).join('')}</details>`).join('')||'<div class="card mut">Записей пока нет.</div>';
+}
+function training(){
+ const all=of('train'),d=new Date(today());d.setUTCDate(d.getUTCDate()-6);
+ const from=d.toISOString().slice(0,10),week=all.filter(x=>x.date>=from&&x.date<=today());
+ const min=week.reduce((s,x)=>s+Number(x.min),0);
+ const cards=all.map(x=>`<div class="card row"><div><b>${esc(x.title)}</b><div class="mut">${fmt(x.date)} · ${Number(x.min)} мин · ${esc(x.load)}</div><div class="mut">Лошадь: ${esc(x.mood)}</div>${x.note?`<div>${esc(x.note)}</div>`:''}</div><button class="ghost" data-del="${x.id}" aria-label="Удалить">✕</button></div>`).join('');
+ return `<h2>Тренировки · ${esc(nameOf(cur()))}</h2>
+ <div class="card"><div class="mut">За последние 7 дней</div><b>Тренировок: ${week.length} · минут: ${min}</b></div>
+ ${chart(all)}
+ <form class="card" data-type="train"><b>Новая тренировка</b>
+ <label>Вид работы</label><select name="title">${opts(KINDS)}</select>
+ <label>Дата</label><input type="date" name="date" value="${today()}" max="${today()}" required>
+ <label>Длительность, минут</label><input type="number" name="min" min="1" max="600" inputmode="numeric" required>
+ <label>Нагрузка</label><select name="load">${opts(['Лёгкая','Средняя','Высокая'])}</select>
+ <label>Настроение лошади</label><select name="mood">${opts(['Спокойная и внимательная','Бодрая','Вялая','Напряжённая'])}</select>
+ <label>Заметки</label><textarea name="note" placeholder="Что получилось, над чем поработать"></textarea>
+ <div class="mut" id="err"></div>
+ <button class="full">Сохранить</button></form>
+ ${cards||'<div class="card mut">Тренировок пока нет.</div>'}
+ ${goals()}`;
+}
+let tab='today';
+
+const list=(a,empty)=>a.length?a.map(x=>`<div class="card row"><div><b>${esc(x.title)}</b><div class="mut">${fmt(x.date)}${x.sum?' · '+Number(x.sum).toLocaleString('ru')+' ₽':''}</div>${x.note?`<div>${esc(x.note)}</div>`:''}</div><button class="ghost" data-del="${x.id}" aria-label="Удалить">✕</button></div>`).join(''):`<div class="card mut">${empty}</div>`;
+const of=(t,all)=>db.items.filter(x=>x.type===t&&(all||x.horse===cur().id)).sort((a,b)=>b.date.localeCompare(a.date));
+
+function form(type,title,options,money){
+ return `<form class="card" data-type="${type}"><b>${title}</b>
+ <label>${money?'Категория':'Что'}</label>${options?`<select name="title">${options.map(o=>`<option>${o}</option>`).join('')}</select>`:`<textarea name="title" required placeholder="Ела хорошо, шагали 30 минут"></textarea>`}
+ ${type==='care'?'<label>Что именно и от чего (по желанию)</label><input name="note" placeholder="Прививка от гриппа, название вакцины">':''}
+ <label>Дата</label><input type="date" name="date" value="${today()}" required>
+ ${money?'<label>Сумма, ₽</label><input type="number" name="sum" min="1" step="any" inputmode="decimal" required>':''}
+ <button class="full">Сохранить</button></form>`;
+}
+
+function render(){
+ let h='';
+ if(tab==='today'){
+  const soon=of('care',true).filter(x=>x.date>=today()).reverse().map(x=>({...x,title:nameOf(db.horses.find(h=>h.id===x.horse))+': '+x.title}));
+  const nx=soon[0],dd=nx?Math.round((new Date(nx.date)-new Date(today()))/864e5):0,wk=of('train').filter(x=>x.date>=shift(today(),-6)&&x.date<=today()),KGS={'кг':1,'г':0.001};
+  const feedKg=of('feed').reduce((t,x)=>t+(KGS[x.unit]||0)*x.amount,0),mon=of('money').filter(x=>x.date.startsWith(today().slice(0,7))).reduce((t,x)=>t+Number(x.sum),0),nf=n=>Number(n).toLocaleString('ru',{maximumFractionDigits:2});
+  h=`<div class="bento"><div class="bt hero wide"><small>Ближайшее дело</small>${nx?`<div><b>${esc(nx.title)}</b><div>${dd===0?'сегодня':dd===1?'завтра':'через '+dd+' дн.'} · ${fmt(nx.date)}</div></div>`:'<div><b>Дел пока нет</b><div>Добавь процедуру в «Уходе»</div></div>'}</div>
+  <div class="bt"><small>Тренировки · 7 дней</small><div><b>${wk.length}</b><small>${wk.reduce((t,x)=>t+Number(x.min),0)} мин</small></div></div>
+  <div class="bt"><small>Рацион в сутки</small><div><b>${nf(feedKg)} кг</b><small>сухого корма</small></div></div>
+  <div class="bt wide"><small>Расходы за месяц · ${esc(nameOf(cur()))}</small><b>${nf(mon)} ₽</b></div></div>
+  <h2>Записать</h2><div class="tiles">${[['train','Тренировка'],['care','Уход'],['money','Расход'],['note','Заметка']].map(([k,t])=>`<button data-go="${k}">${t}</button>`).join('')}</div>
+  <h2>Ближайшие дела · все лошади</h2>${list(soon,'Пока пусто. Добавь процедуру на вкладке «Уход».')}
+  <h2>Дневник · ${esc(nameOf(cur()))}</h2>${form('note','Новая запись')}<h2>Заметки по датам</h2>${notes()}`;
+ }
+ if(tab==='train')h=training();
+ if(tab==='feed')h=ration();
+ if(tab==='horse'){
+  const f=[['name','Кличка'],['age','Возраст'],['breed','Порода'],['color','Масть'],['weight','Вес, кг']];
+  h=`<h2>${esc(nameOf(cur()))}</h2><form class="card" data-type="horse">${f.map(([k,l])=>`<label>${l}</label><input name="${k}" value="${esc(cur()[k])}"${k==='color'?' list="coats" placeholder="Выбери или впиши свою"':''}>`).join('')}<datalist id="coats">${['Вороная','Гнедая','Рыжая','Серая','Буланая','Соловая','Караковая','Чалая','Пегая','Чубарая','Изабелловая','Мышастая','Саврасая','Игреневая'].map(c=>`<option value="${c}">`).join('')}</datalist><button class="full">Сохранить</button><div class="mut" id="ok"></div></form>
+  <h2>Статус лошади</h2><div class="card">Сейчас: <b>${statusOn(today())}</b></div><form class="card" data-type="status"><label>Новый статус</label><select name="title">${opts(STATUS)}</select><label>С какой даты</label><input type="date" name="date" value="${today()}" required><button class="full">Сохранить статус</button></form>${list(of('status'),'Изменений пока нет.')}
+  <h2>Резервная копия</h2><div class="card"><div class="mut">Сохраняет всех лошадей и все записи в один файл.</div><button class="full" data-export="1">Сохранить копию</button><button class="full" data-copytext="1">Скопировать копию текстом</button><textarea id="copyarea" style="display:none;width:100%;height:120px"></textarea><label>Восстановить из файла (заменит нынешние записи)</label><input type="file" id="import" accept=".json,application/json"><div class="mut" id="msg"></div></div>
+  ${db.horses.length>1?'<button class="ghost full" data-drop="1">Удалить эту лошадь и все её записи</button>':''}`;
+ }
+ if(tab==='care'){
+  h=`<h2>Уход · ${esc(nameOf(cur()))}</h2>${form('care','Запланировать или отметить',CARE)}${careList()}${labs()}`;
+ }
+ if(tab==='money'){
+  const m=today().slice(0,7);
+  const total=of('money').filter(x=>x.date.startsWith(m)).reduce((s,x)=>s+Number(x.sum),0);
+  const sumAll=of('money',true).filter(x=>x.date.startsWith(m)).reduce((s,x)=>s+Number(x.sum),0);
+  h=`<h2>Расходы · ${esc(nameOf(cur()))}</h2><div class="card"><div class="mut">За этот месяц</div><h1>${total.toLocaleString('ru')} ₽</h1><div class="mut">Все лошади вместе: ${sumAll.toLocaleString('ru')} ₽</div></div>${form('money','Новый расход',['Постой','Корма','Коваль','Ветеринар','Амуниция','Другое'],true)}${list(of('money'),'Расходов пока нет.')}`;
+ }
+ document.getElementById('view').innerHTML=h;
+ document.getElementById('find').hidden=db.horses.length<2;
+ document.getElementById('back').hidden=tab==='today';
+ document.getElementById('horses').innerHTML=db.horses.map(h=>`<option value="${h.id}"${h.id===cur().id?' selected':''}>${esc(nameOf(h))}</option>`).join('');
+ document.getElementById('nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" aria-current="${k===tab}"><span class="ic${k==='horse'?' black':''}">${v.split(' ')[0]}</span>${v.split(' ')[1]}</button>`).join('');
+}
+
+document.addEventListener('click',e=>{
+ if(e.target.matches('img.scan')){const o=document.createElement('div');o.id='zoom';o.innerHTML='<button type="button">✕ Закрыть</button>';const i=new Image();i.src=e.target.src;i.alt='Бланк анализа';o.append(i);document.body.append(o);return}
+ if(e.target.closest('#zoom button')){document.getElementById('zoom').remove();return}
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.tab){tab=b.dataset.tab;render();scrollTo(0,0)}
+ if(b.dataset.add){const h=blank();db.horses.push(h);db.cur=h.id;tab='horse';save();render();scrollTo(0,0)}
+ if(b.dataset.drop){
+  if(b.dataset.drop==='1'){b.dataset.drop=2;b.textContent='Точно удалить? Вернуть будет нельзя';return}
+  const id=cur().id;db.horses=db.horses.filter(h=>h.id!==id);db.items=db.items.filter(x=>x.horse!==id);db.cur=db.horses[0].id;save();render();scrollTo(0,0);
+ }
+ if(b.dataset.go==='note'){const f=document.querySelector('[data-type=note]');f.scrollIntoView({block:'center'});f.querySelector('textarea').focus({preventScroll:true})}
+ else if(b.dataset.go){tab=b.dataset.go;render();document.querySelector(`[data-type=${tab}]`).scrollIntoView()}
+ if(b.dataset.found){db.cur=b.dataset.found;save();document.getElementById('find').value='';search();render()}
+ if(b.dataset.copytext){const ta=document.getElementById('copyarea');ta.value=JSON.stringify(db);ta.style.display='block';ta.select();try{document.execCommand('copy')}catch(e){}}
+ if(b.dataset.export){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='konnyi-dnevnik-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+ if(b.dataset.done){const g=db.items.find(x=>x.id===b.dataset.done);g.done=!g.done;save();render()}
+ if(b.dataset.del){
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Удалить?';return}
+  db.items=db.items.filter(x=>x.id!==b.dataset.del);save();render();
+ }
+});
+document.addEventListener('change',e=>{if(e.target.id==='horses'){db.cur=e.target.value;save();render()}});
+const norm=v=>v.toLowerCase().replace(/ё/g,'е').trim();
+function search(){
+ const q=norm(document.getElementById('find').value),a=q?db.horses.filter(h=>norm(nameOf(h)).includes(q)):[];
+ document.getElementById('found').innerHTML=q?(a.map(h=>`<button class="full" data-found="${h.id}">${esc(nameOf(h))}</button>`).join('')||'<div class="card mut">Такой клички нет.</div>'):'';
+}
+document.addEventListener('input',e=>{if(e.target.id==='find')search()});
+const okId=v=>/^[a-z0-9]+$/i.test(v);
+const valid=d=>d&&Array.isArray(d.horses)&&d.horses.length&&Array.isArray(d.items)&&d.horses.every(h=>h&&okId(h.id))&&d.items.every(x=>x&&okId(x.id)&&okId(x.horse)&&/^\d{4}-\d\d-\d\d$/.test(x.date)&&typeof x.title==='string');
+document.addEventListener('change',async e=>{
+ if(e.target.id!=='import'||!e.target.files[0])return;
+ const msg=document.getElementById('msg');
+ try{
+  const d=JSON.parse(await e.target.files[0].text());if(!valid(d))throw 0;
+  msg.innerHTML='Файл прочитан. <button class="full" id="apply">Заменить записи</button>';
+  document.getElementById('apply').onclick=()=>{db=d;const ok=save();render();document.getElementById('msg').textContent=ok?'Восстановлено ✓':'Не удалось сохранить на этом устройстве.'};
+ }catch(x){msg.textContent='Это не похоже на копию дневника.'}
+});
+document.addEventListener('submit',e=>{
+ e.preventDefault();
+ const type=e.target.dataset.type,data=Object.fromEntries(new FormData(e.target));
+ if(type==='horse'){Object.assign(cur(),data);save();render();document.getElementById('ok').textContent='Сохранено ✓';return}
+ if(type==='lab'){
+  const msg=document.getElementById('labmsg');
+  if(!data.text.trim()){msg.textContent='Впиши результаты.';return}
+  db.items.push({...data,type,horse:cur().id,id:uid()});
+  if(!save()){db.items.pop();msg.textContent='Не удалось сохранить: в браузере закончилось место.';return}
+  render();return;
+ }
+ if(type==='bulk'){
+  const {items,bad}=parseMenu(data.text,data.meal),msg=document.getElementById('bulkmsg');
+  if(bad.length||!items.length){msg.innerHTML='<b>Ничего не загружено.</b> Исправь строки (нужны название, количество и единица):<br>'+bad.map(esc).join('<br>');return}
+  if(data.replace)db.items=db.items.filter(x=>!(x.type==='feed'&&x.horse===cur().id));
+  items.forEach(x=>db.items.push({...x,type:'feed',date:today(),horse:cur().id,id:uid()}));
+  save();render();return;
+ }
+ if(!data.title.trim())return;
+ db.items.push({...data,type,horse:cur().id,id:uid()});
+ if(!save()){const er=document.getElementById('err');if(er){db.items.pop();er.textContent='Не удалось сохранить: браузер не принял запись.';return}}
+ render();
+});
+render();
+try{ if(window.vkBridge) vkBridge.send('VKWebAppInit').catch(()=>{}); }catch(e){}
+</script>
+</body>
+</html>
